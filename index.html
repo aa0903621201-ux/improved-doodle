@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>沉浸式寧靜閱讀空間</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'space-black': '#0f0f0f',
+                        'soft-bone': '#e5e5e0',
+                        'muted-gray': '#666666',
+                        'lab-accent': '#00f0ff',
+                        'deep-forest': '#1A302B',
+                        'pure-blue': '#0000FF',
+                        'sepia-brown': '#5F4B32'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="3" fill="none" stroke="white" stroke-width="1"/><line x1="16" y1="8" x2="16" y2="24" stroke="white" stroke-width="1"/><line x1="8" y1="16" x2="24" y2="16" stroke="white" stroke-width="1"/></svg>') 16 16, auto;
+        }
+
+        a, button {
+            cursor: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="5" fill="none" stroke="cyan" stroke-width="2"/><line x1="16" y1="4" x2="16" y2="28" stroke="cyan" stroke-width="1"/><line x1="4" y1="16" x2="28" y2="16" stroke="cyan" stroke-width="1"/></svg>') 16 16, pointer !important;
+        }
+
+        body {
+            background-color: #0f0f0f;
+            color: #e5e5e0;
+            font-family: "PingFang TC", "Microsoft JhengHei", sans-serif;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        #star-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+            opacity: 0.5;
+        }
+
+        .text-reveal {
+            opacity: 0;
+            transform: translateY(30px);
+            will-change: transform, opacity;
+        }
+
+        .scroll-indicator {
+            width: 1px;
+            height: 60px;
+            background: linear-gradient(to bottom, transparent, #e5e5e0);
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            animation: scroll-line 2s infinite ease-in-out;
+        }
+
+        @keyframes scroll-line {
+            0% { transform: scaleY(0); transform-origin: top; }
+            50% { transform: scaleY(1); transform-origin: top; }
+            50.1% { transform: scaleY(1); transform-origin: bottom; }
+            100% { transform: scaleY(0); transform-origin: bottom; }
+        }
+
+        .audio-playing span {
+            animation: audio-wave 1s infinite ease-in-out;
+        }
+        @keyframes audio-wave {
+            0%, 100% { height: 4px; }
+            50% { height: 16px; }
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.02);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <canvas id="star-canvas"></canvas>
+
+    <!-- 音訊控制 -->
+    <div class="fixed top-8 right-8 z-[60] flex items-center gap-4 mix-blend-difference">
+        <button id="audio-toggle" class="flex items-end gap-[2px] h-5 group" aria-label="Toggle Audio">
+            <span class="w-[2px] h-4 bg-soft-bone transition-all duration-300"></span>
+            <span class="w-[2px] h-2 bg-soft-bone transition-all duration-300" style="animation-delay: 0.2s"></span>
+            <span class="w-[2px] h-5 bg-soft-bone transition-all duration-300" style="animation-delay: 0.4s"></span>
+            <span class="w-[2px] h-3 bg-soft-bone transition-all duration-300" style="animation-delay: 0.6s"></span>
+        </button>
+        <span class="text-[10px] font-mono text-soft-bone/40 tracking-widest uppercase hidden md:block" id="audio-status">BGM: OFF</span>
+    </div>
+    
+    <audio id="bg-music" loop preload="auto">
+        <source src="https://image2url.com/r2/default/audio/1774920747026-c68e4642-2d4e-40fa-8e48-20d0d445a07e.mp3" type="audio/mpeg">
+    </audio>
+
+    <div class="fixed top-0 left-0 w-full h-[2px] bg-white/5 z-50">
+        <div id="progress" class="h-full bg-white/40 w-0 transition-all duration-100 ease-out"></div>
+    </div>
+
+    <nav class="fixed top-0 w-full p-8 z-40 mix-blend-difference">
+        <div class="max-w-screen-xl mx-auto flex justify-between items-center text-[10px] tracking-[0.4em] uppercase">
+            <span class="font-bold">A-mei 原味衣物</span>
+            <span class="opacity-50"></span>
+        </div>
+    </nav>
+
+    <main class="relative z-10">
+        
+        <!-- Hero Section -->
+        <section class="min-h-screen flex flex-col items-start justify-center px-8 md:px-32 relative">
+            <div class="max-w-4xl">
+                <div class="overflow-hidden mb-6">
+                    <h1 class="text-reveal text-xs md:text-sm tracking-[0.5em] opacity-60 font-light uppercase">Exclusive Selection Service</h1>
+                </div>
+                
+                <h2 class="text-reveal text-2xl md:text-4xl font-light tracking-widest leading-snug mb-12">
+                    觸碰那些被遺忘的 <br>
+                    <span class="italic text-white/80">純粹感官體驗</span>
+                </h2>
+
+                <div class="text-reveal glass-panel p-6 md:p-8 space-y-4 text-sm md:text-base text-soft-bone/70 leading-relaxed border-l-2 border-white/20">
+                    <p>☑ 褲褲穿滿一整天，確保留存最真實的痕跡。</p>
+                    <p>☑ 支持自助下單，物流隱私保護。</p>
+                    <p>☑ 下單後請私訊偏好（清淡/濃郁），我們將為您客製化。</p>
+                </div>
+
+                <div class="text-reveal mt-12 flex flex-wrap gap-6">
+                    <button onclick="scrollToCTA()" class="px-8 py-4 border border-white/20 text-[10px] tracking-widest uppercase hover:bg-white hover:text-black transition-all duration-700">
+                        Explore Catalog ↓
+                    </button>
+                </div>
+            </div>
+            <div class="scroll-indicator !left-8 md:!left-32"></div>
+        </section>
+
+        <!-- Product Sections (內衣褲) -->
+        <section class="py-32 px-8 max-w-4xl mx-auto">
+            <div class="text-reveal mb-16 flex items-center gap-4">
+                <span class="text-[10px] font-mono opacity-30">❤</span>
+                <h3 class="text-2xl md:text-3xl tracking-tighter uppercase">Underwear / 內衣褲</h3>
+                <div class="h-[1px] flex-grow bg-white/10"></div>
+            </div>
+            <div class="text-reveal grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-4 text-sm md:text-base text-muted-gray font-light">
+                <!-- 左邊列 -->
+                <div class="space-y-4">
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-1. 原味內褲含穿照</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">500</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-2. 原味內褲含穿照 + 慰過</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">700</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-3. 原味內褲含穿照 + 尿尿不擦</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">700</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-4. 原味內褲含穿照 + 慰過 + 尿尿不擦</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">800</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-5. 原味內褲含穿照 + 不露點慰慰影片</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">1100</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-6. 原味內褲含穿照+尿尿不擦+不露點慰慰影片</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">1200</span>
+                    </div>
+                </div>
+                <!-- 右邊列 -->
+                <div class="space-y-4">
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-7. 單件內衣含穿照 (不挑款)</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">900</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-8. 成套內衣褲套組含穿照含小褲慰過</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">1800</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-9. 成套內衣褲套含穿照慰過影片</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">2100</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-10. 運動流汗 T-shirt (含穿照)</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">600</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">U-11. 小可愛睡衣 (一週穿著)</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">800</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors italic">加購：挑款</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">+150</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 襪類 & 絲襪 -->
+        <section class="py-32 px-8 max-w-4xl mx-auto">
+            <div class="text-reveal mb-16 flex items-center gap-4">
+                <span class="text-[10px] font-mono opacity-30">❤</span>
+                <h3 class="text-2xl md:text-3xl tracking-tighter uppercase">Socks & Stockings / 襪類</h3>
+                <div class="h-[1px] flex-grow bg-white/10"></div>
+            </div>
+            <div class="text-reveal grid grid-cols-1 md:grid-cols-2 gap-12 text-sm text-muted-gray leading-loose font-light">
+                <div class="space-y-4">
+                    <h4 class="text-white/60 text-xs mb-2 tracking-widest uppercase font-bold">Cotton Socks</h4>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">S-1 ~ S-7. 棉短襪 (1~7天)</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">200 ~ 800</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors italic">加購：脫襪影片</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">+150</span>
+                    </div>
+                </div>
+                <div class="space-y-4">
+                    <h4 class="text-white/60 text-xs mb-2 tracking-widest uppercase font-bold">Fine Stockings</h4>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors">黑/膚色絲襪 (1~7天)</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">500 ~ 1100</span>
+                    </div>
+                    <div class="group flex justify-between items-center transition-all duration-300 cursor-pointer active:text-white">
+                        <span class="group-hover:text-white group-active:text-white transition-colors italic">加購：脫絲襪影片</span>
+                        <span class="text-white/40 group-hover:text-white group-active:text-white transition-colors">+150</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- CTA -->
+        <section id="cta-section" class="py-60 px-8 text-center bg-gradient-to-b from-transparent to-black/50">
+            <div class="text-reveal mb-16">
+                <p class="text-[10px] tracking-[0.5em] mb-4 opacity-40 uppercase">Ready to Commence</p>
+                <h4 class="text-4xl font-light italic tracking-widest">讓感官在寂靜中復甦。</h4>
+            </div>
+
+            <div class="text-reveal grid grid-cols-1 md:grid-cols-3 gap-px bg-white/10 max-w-5xl mx-auto border border-white/10">
+                <a href="#" class="bg-space-black p-12 hover:bg-deep-forest transition-all duration-700 group">
+                    <span class="block text-[10px] mb-2 opacity-40">CATALOG A</span>
+                    <span class="text-xs tracking-widest uppercase group-hover:tracking-[0.3em] transition-all">不挑款賣場</span>
+                </a>
+                <a href="#" class="bg-space-black p-12 hover:bg-pure-blue transition-all duration-700 group border-x border-white/5">
+                    <span class="block text-[10px] mb-2 opacity-40">CATALOG B</span>
+                    <span class="text-xs tracking-widest uppercase group-hover:tracking-[0.3em] transition-all">精選挑款區</span>
+                </a>
+                <a href="https://docs.google.com/forms/d/e/1FAIpQLSd7MGXE7ML9prvWIatlgJ06OCiPOo-ME8Hm8pffqQ4vLOhFZg/viewform" class="bg-space-black p-12 hover:bg-sepia-brown transition-all duration-700 group">
+                    <span class="block text-[10px] mb-2 opacity-40">SUPPORT</span>
+                    <span class="text-xs tracking-widest uppercase group-hover:tracking-[0.3em] transition-all">聯繫與客製</span>
+                </a>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="py-16 border-t border-white/5 text-center relative z-10 bg-black">
+        <div class="text-[10px] tracking-[0.5em] text-muted-gray uppercase">
+            © 2026 A-MEI SENSORY PROJECT. ALL RIGHTS RESERVED.
+        </div>
+    </footer>
+
+    <script>
+        let scene, camera, renderer, starSystem;
+        const particleCount = window.innerWidth < 768 ? 3000 : 6000;
+
+        function initStars() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 5;
+
+            renderer = new THREE.WebGLRenderer({ 
+                canvas: document.getElementById('star-canvas'), 
+                antialias: false, 
+                alpha: true 
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+            const starGeometry = new THREE.BufferGeometry();
+            const starVertices = [];
+            const starSizes = [];
+            
+            for (let i = 0; i < particleCount; i++) {
+                starVertices.push((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30);
+                starSizes.push(Math.random());
+            }
+
+            starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starVertices, 3));
+            starGeometry.setAttribute('size', new THREE.Float32BufferAttribute(starSizes, 1));
+
+            const starMaterial = new THREE.PointsMaterial({ 
+                color: 0xffffff, 
+                size: 0.02, 
+                transparent: true, 
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending
+            });
+
+            starSystem = new THREE.Points(starGeometry, starMaterial);
+            scene.add(starSystem);
+        }
+
+        function animateStars() {
+            requestAnimationFrame(animateStars);
+            const time = Date.now() * 0.0005;
+            starSystem.rotation.y = time * 0.1;
+            starSystem.rotation.x = Math.sin(time * 0.05) * 0.1;
+            renderer.render(scene, camera);
+        }
+
+        function scrollToCTA() {
+            gsap.to(window, { duration: 1.5, scrollTo: "#cta-section", ease: "power4.inOut" });
+        }
+
+        const audio = document.getElementById('bg-music');
+        const audioBtn = document.getElementById('audio-toggle');
+        const audioStatus = document.getElementById('audio-status');
+        let isPlaying = false;
+
+        function startPlayback() {
+            if (!isPlaying) {
+                audio.play().then(() => {
+                    isPlaying = true;
+                    audioBtn.classList.add('audio-playing');
+                    audioStatus.innerText = 'BGM: ON';
+                    // 成功播放後移除監聽器
+                    window.removeEventListener('click', startPlayback);
+                    window.removeEventListener('touchstart', startPlayback);
+                    window.removeEventListener('scroll', startPlayback);
+                }).catch(err => {
+                    console.log("Autoplay blocked, waiting for user interaction.");
+                });
+            }
+        }
+
+        // 監聽任何使用者互動來觸發啟動
+        window.addEventListener('click', startPlayback);
+        window.addEventListener('touchstart', startPlayback);
+        window.addEventListener('scroll', startPlayback, { passive: true });
+
+        audioBtn.addEventListener('click', (e) => {
+            e.stopPropagation(); // 阻止觸發全域點擊
+            if (isPlaying) {
+                audio.pause();
+                audioBtn.classList.remove('audio-playing');
+                audioStatus.innerText = 'BGM: OFF';
+            } else {
+                audio.play().catch(() => {});
+                audioBtn.classList.add('audio-playing');
+                audioStatus.innerText = 'BGM: ON';
+            }
+            isPlaying = !isPlaying;
+        });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        gsap.registerPlugin(ScrollTrigger);
+
+        window.onload = () => {
+            initStars();
+            animateStars();
+
+            gsap.to('#progress', { 
+                width: '100%', 
+                ease: 'none', 
+                scrollTrigger: { 
+                    trigger: 'body', 
+                    start: 'top top', 
+                    end: 'bottom bottom', 
+                    scrub: 0.1 
+                } 
+            });
+
+            gsap.to('.text-reveal', { 
+                y: 0, 
+                opacity: 1, 
+                duration: 1.2, 
+                stagger: 0.15, 
+                ease: "power3.out" 
+            });
+
+            gsap.utils.toArray('.text-reveal').forEach(el => {
+                gsap.to(el, { 
+                    scrollTrigger: { 
+                        trigger: el, 
+                        start: "top 92%",
+                        toggleActions: "play none none none"
+                    }, 
+                    y: 0, 
+                    opacity: 1, 
+                    duration: 1, 
+                    ease: "power2.out" 
+                });
+            });
+        };
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollToPlugin.min.js"></script>
+</body>
+</html>
